@@ -235,38 +235,48 @@ jobs:
           ls -l "$DEST/bin/hw"
           ls -l "$DEST/lib64" | grep -iE 'keymint|gatekeeper|keymaster|McClient|tee' || true
 
-      # libtar (bootable/recovery/libtar/Android.mk) lists
-      # android.security.apc-ndk_platform among its shared libraries whenever
-      # TW_INCLUDE_CRYPTO_FBE is true, but nothing in the twrp-14.1 manifest
-      # defines that module any more:
-      #   FAILED: ninja: .../android.security.apc-ndk_platform.so.toc, needed by
-      #   .../libtar.so, missing and no known rule to make it
-      # libtar's own sources never reference APC (no apc/confirmation symbol in
-      # any .c), so the entry is stale. Drop it only when the module really is
-      # undefined, so this stays a no-op on manifests that still ship it.
-      - name: Patch stale libtar dependency (android.security.apc)
+      # Android 13+ renamed the AIDL NDK backend modules from
+      # "<iface>-ndk_platform" to "<iface>-ndk". twrp-14.1's libtar and main
+      # recovery Android.mk still carry the old names, so ninja stops at:
+      #   FAILED: ninja: .../android.security.apc-ndk_platform.so.toc, needed
+      #   by .../libtar.so, missing and no known rule to make it
+      # The modules still exist (system/security defines android.security.apc
+      # as an aidl_interface, and keystore-engine already uses the -ndk form),
+      # so the fix is to rename the stale references, not to delete them.
+      # This mirrors upstream TWRP Gerrit change 8742. twrp-12.1 is Android 12
+      # and still uses the -ndk_platform names, so it is left untouched.
+      - name: Fix stale AIDL NDK module suffixes (twrp-14.1)
         run: |
           set -euo pipefail
           cd /mnt/twrp
-          LIBTAR=bootable/recovery/libtar/Android.mk
-          if [ ! -f "$LIBTAR" ]; then
-            echo "$LIBTAR not present; nothing to patch"
-            exit 0
-          fi
-          # Only a module *definition* counts (name: "android.security.apc" in a
-          # Soong file). Meh references to the module name exist all over the
-          # tree and must not prevent the patch.
-          if grep -rqsE 'name: *"android\.security\.apc' --include='*.bp' hardware system frameworks vendor 2>/dev/null; then
-            echo "android.security.apc is defined in this manifest; leaving libtar alone"
-          else
-            sed -i '/android\.security\.apc-ndk_platform/d' "$LIBTAR"
-            if grep -q 'android\.security\.apc-ndk_platform' "$LIBTAR"; then
-              echo "::error::failed to remove android.security.apc-ndk_platform from $LIBTAR"
+          branch="${{ inputs.manifest_branch }}"
+          case "$branch" in
+            twrp-12.*)
+              echo "$branch still uses -ndk_platform AIDL modules; nothing to patch"
+              exit 0
+              ;;
+          esac
+
+          files="bootable/recovery/libtar/Android.mk bootable/recovery/Android.mk"
+          for f in $files; do
+            if [ ! -f "$f" ]; then
+              echo "::error::$f is missing; cannot fix stale AIDL module names"
               exit 1
             fi
-            echo "Removed the undefined android.security.apc-ndk_platform from $LIBTAR"
-            grep -n 'android.security' "$LIBTAR" | head -5 || true
+            sed -i -E \
+              -e 's/android\.security\.apc-ndk_platform/android.security.apc-ndk/g' \
+              -e 's/android\.system\.keystore2-V1-ndk_platform/android.system.keystore2-V1-ndk/g' \
+              -e 's/android\.security\.authorization-ndk_platform/android.security.authorization-ndk/g' \
+              -e 's/android\.security\.maintenance-ndk_platform/android.security.maintenance-ndk/g' \
+              "$f"
+          done
+
+          if grep -nE 'android\.(security\.apc|security\.authorization|security\.maintenance|system\.keystore2-V1)-ndk_platform' $files; then
+            echo "::error::stale -ndk_platform references remain"
+            exit 1
           fi
+          echo "Renamed stale AIDL modules to their -ndk form:"
+          grep -nE 'android\.(security\.apc|security\.authorization|security\.maintenance|system\.keystore2-V1)-ndk\b' $files || true
 
       - name: Fetch and validate stock vendor_boot
         run: |
