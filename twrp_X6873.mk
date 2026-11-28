@@ -52,5 +52,7 @@ PRODUCT_MANUFACTURER := INFINIX
 
 PRODUCT_GMS_CLIENTID_BASE := android-transsion
 
+PRODUCT_HOST_PACKAGES += guava
+
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.twrp.vendor_boot=true
