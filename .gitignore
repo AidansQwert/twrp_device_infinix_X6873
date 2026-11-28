@@ -3,3 +3,10 @@
 out/
 *.log
 __pycache__/
+
+# Trustonic KeyMint/TEE blobs are fetched from the pinned Yayaya payload by
+# .github/workflows/build.yml, not stored in git. The authored .rc/.xml files
+# under recovery/root/vendor/etc are tracked; these binary dirs are not.
+recovery/root/vendor/bin/
+recovery/root/vendor/lib64/
+recovery/root/vendor/app/

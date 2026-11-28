@@ -114,10 +114,10 @@ mounted. `focaltech_ft3683g.ko`, `adaptive-ts.ko`, `haptic_drv_hv.ko` and
 `odm_dlkm.img`, and only from the matching build: 16.2 ships vermagic
 `6.1.145-android14-11-gbd2a8237408e`, 16.3 runs
 `6.1.157-android14-11-g96f885be21ae`, and the kernel rejects a mismatch instead
-of loading the module. They are no longer shipped in this tree, so a 16.3 build
-boots with a dead digitiser until they are extracted from 16.3's `odm_dlkm` into
-`recovery/root/lib/modules` with a matching `modules.load.recovery` line. Adding
-them to the RECOVERY fragment cannot affect normal boot, which does not use it.
+of loading the module. The five 16.3 modules are shipped in this tree under
+`recovery/root/lib/modules/` and loaded by `TW_LOAD_VENDOR_MODULES`, and
+`TARGET_RECOVERY_DEVICE_DIRS` copies that directory into the RECOVERY fragment.
+Adding them cannot affect normal boot, which does not use that fragment.
 
 On a rooted phone they can be copied straight out of `odm_dlkm` — in Termux:
 
@@ -271,14 +271,16 @@ This tree has not yet been booted on hardware. Every value in it is verified
 against stock, and the graft tool is verified to be lossless, but "verified
 configuration" is not the same as "known to boot". First-boot risks that remain:
 
-- `/data` decryption is **not working**. TWRP carries a keymaster/KeyMint
-  *client*, but this ramdisk ships no HAL to talk to, and TWRP's version
-  discovery asks for the HIDL name `android.hardware.keymaster`
-  (`partitionmanager.cpp:221`) which an AIDL KeyMint device does not publish.
-  `docs/DECRYPTION.md` has the full diagnosis, what a working setup needs, and
-  the TEE root-of-trust caveat that may block it on this SoC anyway.
-- Touch/haptics are **missing on 16.3** unless the four `odm_dlkm` modules of
-  the same firmware build are added to `recovery/root/lib/modules`.
+- `/data` decryption is **unverified**. The recovery ramdisk now bundles the
+  Trustonic KeyMint AIDL 3.0 service, Gatekeeper, TEE service, their vendor
+  libraries, init configs, VINTF manifests, and the available `.drbin` / `.tlbin`
+  files from the pinned Yayaya payload. It excludes `.tabin` blobs to keep the
+  vendor_boot image within the 64 MiB partition. TWRP's version discovery still
+  asks for HIDL `android.hardware.keymaster`, not AIDL KeyMint, and the TEE may
+  refuse keys under a custom recovery root-of-trust. See `docs/DECRYPTION.md`.
+- Touch/haptics are **unverified on hardware**. The five `odm_dlkm` modules of
+  the matching 16.3 build (vermagic `6.1.157-…`) are bundled in
+  `recovery/root/lib/modules` and loaded via `TW_LOAD_VENDOR_MODULES`.
 - TWRP 12.1 may not mount stock EROFS `system`/`vendor` for backups
 - `TW_BRIGHTNESS_PATH` is unconfirmed on this panel
 - the fingerprint input device has no `.idc`, so TWRP may log unknown input events

@@ -1,23 +1,25 @@
 # `/data` decryption on X6873 — diagnosis, not a promise
 
-Status: **does not work.** This document records why, measured against TWRP's
-own source, so the next attempt starts from facts instead of from another
-device tree's flag list.
+Status: **not verified on hardware.** The recovery ramdisk now contains the
+experimental Trustonic KeyMint AIDL 3.0 payload from the pinned Yayaya bundle.
+This document records remaining integration gaps and the TEE caveat.
 
 ## What the image actually contains
 
 The RECOVERY fragment built from this tree contains:
 
-| Present | Missing |
+| Present | Remaining gaps / unknowns |
 |---|---|
-| `init.recovery.mt6897.rc`, `fstab.mt6897`, `recovery.fstab` | any keymaster/KeyMint HAL binary |
-| the 4 touch/haptic modules | the HAL's `.so` dependencies |
-| TWRP itself, compiled with `TW_INCLUDE_CRYPTO` | the vendor HAL `.rc` that would start it |
-| (from stock PLATFORM, untouched) the 241 vendor modules | the TEE / trustlet side of the stack |
+| KeyMint AIDL 3.0, Gatekeeper, Trustonic TEE services and `.so` payload from Yayaya | runtime loading and TEE access are unverified |
+| vendor init configs, VINTF fragments, `.drbin` and `.tlbin` registry files | `.tabin` files are excluded from recovery image due to size |
+| `init.recovery.mt6897.rc`, `fstab.mt6897`, `recovery.fstab`, touch/haptic modules | SELinux labels/policy and first-boot service ordering need hardware validation |
+| TWRP itself, compiled with `TW_INCLUDE_CRYPTO` | TWRP's HIDL-only keymaster version discovery does not recognize AIDL KeyMint |
+| (from stock PLATFORM, untouched) the vendor kernel modules | TEE may reject keys under custom recovery root-of-trust |
 
-`TW_INCLUDE_CRYPTO := true` builds TWRP's **client** side: `libkeymaster4support`,
-`libkeymint_support`, `libtar`, `keystore2`. Every one of those is a consumer of
-a keymaster/KeyMint service. Nothing in this tree *is* that service.
+`TW_INCLUDE_CRYPTO := true` builds TWRP's **client** side. The recovery tree now
+also stages the Trustonic KeyMint/TEE server payload from `Yayaya`, but presence
+of binaries alone does not prove init, VINTF, SELinux, binder registration, or
+TEE calls work in recovery.
 
 ## Why TWRP cannot simply borrow the one in `/vendor`
 
@@ -44,24 +46,22 @@ Two consequences:
   `/metadata/vold/metadata_encryption` and is unwrapped by that HAL, which needs
   the TEE underneath it.
 
-## What a working setup would have to add
+## Payload and remaining work
 
-Extracted from the stock firmware of *this* build, never from another device:
+The pinned build payload is staged under `recovery/root/vendor/...` by
+`.github/workflows/build.yml`, and `TARGET_RECOVERY_DEVICE_DIRS` copies the whole
+`recovery/root` tree into the RECOVERY fragment. It supplies the service
+binaries, Trustonic libraries, init configs, VINTF manifests, and the bundle's
+available `.drbin` / `.tlbin` registry files. `.tabin` files are omitted because they add tens of MiB
+and are not referenced by the KeyMint service startup recipe. The `trustonic.rc`
+recipe references several `.drbin` files absent from the bundle; the workflow
+reports those as warnings, while requiring the `020f...drbin` utility trustlet.
 
-- the keymaster/KeyMint service binary named by the stock vendor manifest, at
-  its stock path (`vendor/bin/hw/...`);
-- that binary's full `DT_NEEDED` closure (`vendor/lib64`, `vendor/lib64/hw`,
-  and 32-bit `vendor/lib` if it links any), including the vendor TEE client
-  libraries the HAL uses — the set differs between Trustonic, Microtrust and
-  other MTK stacks, so there is no universal list;
-- the TEE daemon/trustlets and any key-install helper the stack requires;
-- the stock service `.rc`, VINTF manifest fragment, `ueventd` rules, SELinux
-  policy for the recovery domain, and property/service ordering;
-- all of it placed under `recovery/root/vendor/...` so it is part of the RECOVERY
-  fragment and survives the graft.
-
-That is a blob-bundling job, not a configuration change, and it cannot be done
-from this repository alone: the tree is source-only by design.
+TWRP's `Process_Keymaster_Version()` still searches for HIDL
+`android.hardware.keymaster`; carrying the AIDL KeyMint manifest does not make
+that lookup AIDL-aware. The supplied service payload therefore needs runtime
+testing, including `keymaster_ver`/decrypt integration, service startup, SELinux
+labels, and TEE access. These are not proven by a successful compile.
 
 Infinix's own open-source portal
 (<https://opensource.dev.infinixmobility.com/>) does not change this. For this
@@ -81,8 +81,8 @@ the key no matter how complete the ramdisk is. The public MT6897 (Dimensity
 exactly this, and reports decryption as not working for that reason:
 <https://github.com/Advnirr/twrp_device_xiaomi_degas>
 
-So the honest expectation is: bundling the stock stack is worth attempting, but
-success is not guaranteed on this platform.
+So the honest expectation is: bundled stack may enable decryption, but success
+is not guaranteed on this platform.
 
 ## What was fixed here anyway
 

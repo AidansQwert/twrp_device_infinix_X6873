@@ -190,6 +190,19 @@ TARGET_RECOVERY_FSTAB := $(DEVICE_PATH)/recovery/root/system/etc/recovery.fstab
 # in the 16.3 vendor_boot lists the same partitions and the same FBE scheme as
 # 16.2, including protect2 and the metadata-encrypted userdata.
 
+# Copy the device tree's recovery/root/ tree into the recovery ramdisk.
+#
+# This is what actually installs recovery/root/lib/modules/*.ko, the Trustonic
+# KeyMint payload staged under recovery/root/vendor/{bin,lib64,app}, and the
+# VINTF manifest fragments. Listing individual files in device.mk only covers
+# the ones named there; without this variable everything else under
+# recovery/root is silently dropped, which would leave the digitiser dead and
+# the KeyMint stack absent no matter how complete the payload looks in git.
+#
+# TWRP copies $(dir)/recovery/root/* into $(TARGET_RECOVERY_ROOT_OUT), so the
+# directory to name is the device tree root, not recovery/root itself.
+TARGET_RECOVERY_DEVICE_DIRS += $(DEVICE_PATH)
+
 # Stock recovery graphics format. RGBX_8888 (used by every earlier X6873 tree)
 # gives swapped red/blue channels on this panel.
 TARGET_RECOVERY_PIXEL_FORMAT := BGRA_8888
@@ -236,7 +249,6 @@ TW_NO_SCREEN_BLANK := true
 # 255 by default, which would clamp the panel to the bottom 5% of its range.
 TW_BRIGHTNESS_PATH := "/sys/class/leds/lcd-backlight/brightness"
 TW_MAX_BRIGHTNESS := 5119
-TW_MAX_BRIGHTNESS := 2047
 TW_DEFAULT_BRIGHTNESS := 1200
 
 # --------------------------------------------------------------------- USB
