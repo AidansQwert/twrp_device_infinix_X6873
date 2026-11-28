@@ -24,6 +24,11 @@ on:
         type: choice
         options: ['vendorbootimage', 'recoveryimage', 'bootimage']
 
+# Needed for softprops/action-gh-release to create the release and upload the
+# grafted vendor_boot with the automatic GITHUB_TOKEN.
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -485,6 +490,42 @@ jobs:
           path: upload/**
           if-no-files-found: warn
           retention-days: 30
+
+      # Publish the grafted image as a GitHub Release so it can be downloaded
+      # directly from the repository, without depending on the 30-day artifact
+      # retention or on pixeldrain. Only the safe grafted image and its hashes
+      # are attached; vendor_boot-RAW-DO-NOT-FLASH.img is deliberately excluded.
+      - name: Check for release artifact
+        id: release_check
+        if: always()
+        run: |
+          if [ -f "${{ github.workspace }}/upload/vendor_boot-twrp-X6873.img" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "No grafted image was produced; skipping GitHub Release." \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Publish GitHub Release
+        if: always() && steps.release_check.outputs.ok == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: X6873-${{ github.run_number }}
+          name: TWRP vendor_boot X6873 build ${{ github.run_number }}
+          body: |
+            Grafted `vendor_boot-twrp-X6873.img` for the Infinix GT 30 Pro (X6873).
+
+            Flash the **grafted** image, never `vendor_boot-RAW-DO-NOT-FLASH.img`.
+            Disable verity/verification with the matching firmware's `vbmeta.img`
+            first, and keep a stock `vendor_boot.img` backup. This build is not
+            verified on hardware; treat it as a prerelease.
+          files: |
+            upload/vendor_boot-twrp-X6873.img
+            upload/SHA256SUMS.txt
+          prerelease: true
+          generate_release_notes: true
+          fail_on_unmatched_files: true
 
       - name: Upload image to pixeldrain
         if: always()
