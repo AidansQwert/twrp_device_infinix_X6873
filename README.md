@@ -15,6 +15,7 @@ keep working too. What changed for 16.3 is the kernel (6.1.145 → 6.1.157), the
 has no recovery partition — recovery lives inside `vendor_boot` as a ramdisk
 fragment, exactly as stock does.
 
+
 ---
 
 ## Read this before flashing anything
