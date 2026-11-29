@@ -293,6 +293,36 @@ jobs:
           echo "Renamed stale AIDL modules to their -ndk form:"
           grep -nE 'android\.(security\.apc|security\.authorization|security\.maintenance|system\.keystore2-V1)-ndk\b' $files || true
 
+      # TWRP 14.1's libtar calls fscrypt policy helpers (get_policy,
+      # get_policy_descriptor, get_policy_size, fscrypt_policy_size,
+      # get_policy_content) that no longer exist upstream, so block.c /
+      # append.c / extract.c fail to compile against bionic's raw
+      # <linux/fscrypt.h> (where fscrypt_policy is only a macro alias for
+      # fscrypt_policy_v1). Apply the libtar portion of upstream TWRP Gerrit
+      # 8745 (commit 36aebe6), vendored as a patch: it adds
+      # libtar/fscrypt_policy_compat.h and switches the call sites to a
+      # version-generic typedef. twrp-12.1 does not use these helpers.
+      - name: Fix libtar fscrypt policy API drift (twrp-14.1)
+        run: |
+          set -euo pipefail
+          cd /mnt/twrp
+          branch="${{ inputs.manifest_branch }}"
+          case "$branch" in
+            twrp-12.*)
+              echo "$branch does not use the fscrypt policy helpers; skipping"
+              exit 0
+              ;;
+          esac
+          patch_file="$GITHUB_WORKSPACE/device_tree/patches/twrp-libtar-fscrypt-policy-compat.patch"
+          if [ ! -f "$patch_file" ]; then
+            echo "::error::$patch_file is missing"
+            exit 1
+          fi
+          cd bootable/recovery
+          git apply -p1 --whitespace=nowarn "$patch_file"
+          grep -q 'fscrypt_policy_compat.h' libtar/libtar.h
+          echo "Applied libtar fscrypt policy compatibility shim"
+
       - name: Fetch and validate stock vendor_boot
         run: |
           set -euo pipefail
