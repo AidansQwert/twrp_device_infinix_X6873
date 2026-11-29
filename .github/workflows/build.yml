@@ -355,6 +355,32 @@ jobs:
           fi
           echo "Removed legacy FDE code paths"
 
+      # libvold.a (system/vold) references libsysutils' NetlinkEvent
+      # (dump/findParam) from VolumeManager.cpp, but the Make-built recovery
+      # executable only lists libvold, so the final link fails with undefined
+      # NetlinkEvent symbols. Add libsysutils to recovery's shared libraries.
+      - name: Link libsysutils into recovery (twrp-14.x)
+        run: |
+          set -euo pipefail
+          cd /mnt/twrp
+          branch="${{ inputs.manifest_branch }}"
+          case "$branch" in
+            twrp-14.*) ;;
+            *)
+              echo "$branch does not need the libsysutils link fix; skipping"
+              exit 0
+              ;;
+          esac
+          patch_file="$GITHUB_WORKSPACE/device_tree/patches/twrp-recovery-link-libsysutils.patch"
+          if [ ! -f "$patch_file" ]; then
+            echo "::error::$patch_file is missing"
+            exit 1
+          fi
+          cd bootable/recovery
+          git apply -p1 --whitespace=nowarn "$patch_file"
+          grep -q 'LOCAL_SHARED_LIBRARIES += libsysutils' Android.mk
+          echo "Added libsysutils to recovery link"
+
       - name: Fetch and validate stock vendor_boot
         run: |
           set -euo pipefail
