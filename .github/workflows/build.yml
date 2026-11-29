@@ -323,6 +323,38 @@ jobs:
           grep -q 'fscrypt_policy_compat.h' libtar/libtar.h
           echo "Applied libtar fscrypt policy compatibility shim"
 
+      # AOSP vold (Android 14) dropped the legacy FDE (footer-based
+      # encryption) API: set_partition_data, cryptfs_check_footer,
+      # cryptfs_get_password_type, delete_crypto_blk_dev and
+      # cryptfs_check_passwd no longer exist. TWRP 14.1's partition.cpp and
+      # partitionmanager.cpp still reference them in FDE fallback paths that an
+      # FBE-only device never takes. Apply the remaining FDE-removal edits from
+      # upstream TWRP Gerrit 8745 so recovery compiles.
+      - name: Remove legacy FDE code paths (twrp-14.x)
+        run: |
+          set -euo pipefail
+          cd /mnt/twrp
+          branch="${{ inputs.manifest_branch }}"
+          case "$branch" in
+            twrp-14.*) ;;
+            *)
+              echo "$branch still ships the FDE API; skipping"
+              exit 0
+              ;;
+          esac
+          patch_file="$GITHUB_WORKSPACE/device_tree/patches/twrp-fde-removal.patch"
+          if [ ! -f "$patch_file" ]; then
+            echo "::error::$patch_file is missing"
+            exit 1
+          fi
+          cd bootable/recovery
+          git apply -p1 --whitespace=nowarn "$patch_file"
+          if grep -qE 'set_partition_data|cryptfs_check_footer|cryptfs_get_password_type|delete_crypto_blk_dev|cryptfs_check_passwd' partition.cpp partitionmanager.cpp; then
+            echo "::error::legacy FDE symbols still referenced after patching"
+            exit 1
+          fi
+          echo "Removed legacy FDE code paths"
+
       - name: Fetch and validate stock vendor_boot
         run: |
           set -euo pipefail
