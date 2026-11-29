@@ -91,6 +91,21 @@ jobs:
           repo init --depth=1 --no-repo-verify \
             -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git \
             -b "${{ inputs.manifest_branch }}"
+          # TWRP's remove-minimal.xml deletes external/guava, but the
+          # unsupportedappusage-annotation-processor host tool (pulled in by
+          # `mka vendorbootimage`) statically links the `guava` module. Without
+          # the source the build dies with:
+          #   module unsupportedappusage-annotation-processor-lib missing
+          #   dependencies: guava
+          # Re-add just that project via a local manifest.
+          mkdir -p .repo/local_manifests
+          printf '%s\n' \
+            '<?xml version="1.0" encoding="UTF-8"?>' \
+            '<manifest>' \
+            '  <project path="external/guava" name="platform/external/guava"' \
+            '           revision="refs/tags/android-14.0.0_r67" groups="pdk" />' \
+            '</manifest>' \
+            > .repo/local_manifests/re-add-guava.xml
           repo sync -c -j"$(nproc --all)" --force-sync --no-clone-bundle \
             --no-tags --optimized-fetch --prune
           df -h /mnt
